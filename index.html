@@ -107,7 +107,8 @@ function createReader(hex,root){
   return active.get(id)
  }
 }
- const spec=["2dbe6bcd4ecbb20e36a4.bin",408610];
+ const spec=["426b143ea43f34cc9bf3.bin",409627];
+ const total=12000815;
  const root=new URL('.',location.href).href;
  const read=createReader(fragment[1],root);
  async function start(){
@@ -115,9 +116,9 @@ function createReader(hex,root){
   arc.setAttribute('stroke-dashoffset',302);
   try{
    const bytes=await read(spec,f=>{
-    arc.setAttribute('stroke-dashoffset',302*(1-f));note.textContent='已接收 '+Math.floor(f*100)+'%'
+    arc.setAttribute('stroke-dashoffset',302*(1-f));note.textContent=f?'正在展开星图 · '+(Math.floor(f*spec[1]*1000/total)/10)+'%':'正在展开星图…'
    });
-   const html=unpack(new Uint8Array(bytes));
+   const html=unpack(new Uint8Array(bytes)).replace('<main id="stage"', '<main data-received="'+bytes.byteLength+'" id="stage"');
    if(false){
     // Keep the platform's own notice and controls outside the artwork.
     const frame=document.createElement('iframe');
