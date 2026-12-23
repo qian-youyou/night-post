@@ -60,92 +60,78 @@ button{border:1px solid #ffe5b566;background:transparent;color:inherit;font-size
   if(pos!==bytes.length)throw Error();
   return result.join('');
  }
- var total=12001722,file='d4bbcc352c30deda.bin',step=524288,count=Math.ceil(total/step);
- var buf=new Uint8Array(total),done=[],received=[],opened=false;
- var cache=null,active=[];
- function progress(){
-  var amount=received.reduce(function(sum,n){return sum+n},0);
-  var ratio=amount/total;
-  arc.setAttribute('stroke-dashoffset',302*(1-ratio));
-  note.textContent='已接收 '+Math.floor(100*ratio)+'%';
+// Each ciphertext has its own nonce and is bound to its random filename.
+function createReader(hex,root){
+ const material=Uint8Array.from(hex.match(/../g),v=>parseInt(v,16));
+ const key=crypto.subtle.importKey('raw',material,'AES-GCM',false,['decrypt']);
+ const cache=Promise.resolve().then(()=>window.caches&&caches.open('night-post-v2')).catch(()=>null);
+ const active=new Map();
+ function download(url,length,progress){
+  return new Promise((yes,no)=>{
+   const req=new XMLHttpRequest();let timer;
+   const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>req.abort(),25000)};
+   const fail=()=>{clearTimeout(timer);no(Error('network'))};
+   req.open('GET',url);req.responseType='arraybuffer';
+   req.onprogress=e=>{reset();if(progress)progress(Math.min(1,e.loaded/length))};
+   req.onerror=req.onabort=req.ontimeout=fail;
+   req.onload=()=>{
+    clearTimeout(timer);
+    if(req.status!==200||!req.response||req.response.byteLength!==length)return fail();
+    yes(req.response)
+   };
+   reset();req.send()
+  })
  }
- function openLetter(){
-  if(opened)return;
-  opened=true;
-  active.forEach(function(req){if(req.readyState<4)req.abort()});
-  note.textContent='信封正缓缓展开';
-  var secret=new Uint8Array(fragment[1].match(/../g).map(function(x){return parseInt(x,16)}));
-  crypto.subtle.importKey('raw',secret,'AES-GCM',false,['decrypt']).then(function(key){
-   return crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12)},key,buf.subarray(12));
-  }).then(function(plain){
-   var html=unpack(new Uint8Array(plain));
-   document.open();document.write(html);document.close();
-  }).catch(function(){fail('请检查邀请链接是否完整',false)});
+ async function decode(raw,name){
+  return crypto.subtle.decrypt({name:'AES-GCM',iv:new Uint8Array(raw,0,12),additionalData:new TextEncoder().encode(name)},await key,new Uint8Array(raw,12))
  }
- function getPiece(i){
-  var a=i*step,b=Math.min(total,a+step),slot=file+'?block='+i;
-  function accept(bytes){
-   if(opened)return;
-   buf.set(new Uint8Array(bytes),a);done[i]=true;received[i]=b-a;progress();
+ async function retrieve([name,length],progress){
+  const url=new URL(name,root).href;
+  const store=await cache;
+  if(store)try{
+   const hit=await store.match(url);
+   if(hit)return await decode(await hit.arrayBuffer(),name)
+  }catch{}
+  for(let n=0;n<3;n++){
+   let raw;
+   try{raw=await download(url,length,progress)}
+   catch(e){if(n===2)throw e;await new Promise(resolve=>setTimeout(resolve,500+1000*n));continue}
+   const bytes=await decode(raw,name);
+   if(store)try{store.put(url,new Response(raw)).catch(()=>{})}catch{}
+   return bytes
   }
-  function download(attempt){
-   return new Promise(function(resolve){
-    if(opened)return resolve();
-    var req=new XMLHttpRequest();
-    active[i]=req;
-    req.open('GET',file);req.responseType='arraybuffer';
-    req.setRequestHeader('Range','bytes='+a+'-'+(b-1));
-    var idle;
-    function watch(){clearTimeout(idle);idle=setTimeout(function(){req.abort()},35000)}
-    function retry(){
-     clearTimeout(idle);
-     received[i]=0;
-     if(opened||attempt>=2)return resolve();
-     setTimeout(function(){resolve(download(attempt+1))},1000*(attempt+1));
-    }
-    req.onerror=req.onabort=req.ontimeout=retry;
-    req.onprogress=function(e){
-     watch();
-     if(!opened){received[i]=Math.min(b-a,e.loaded);progress()}
-    };
-    req.onload=function(){
-     clearTimeout(idle);
-     if(opened)return resolve();
-     if(req.status===200&&req.response&&req.response.byteLength===total){
-      buf=new Uint8Array(req.response);openLetter();return resolve();
-     }
-     if(req.status!==206||!req.response||req.response.byteLength!==b-a||
-       req.getResponseHeader('Content-Range')!=='bytes '+a+'-'+(b-1)+'/'+total)return retry();
-     accept(req.response);
-     if(cache)cache.put(slot,new Response(req.response)).catch(function(){});
-     resolve();
-    };
-    watch();req.send();
-   });
-  }
-  if(!cache)return download(0);
-  return cache.match(slot).then(function(response){return response&&response.arrayBuffer()})
-   .catch(function(){}).then(function(data){
-    if(data&&data.byteLength===b-a)return accept(data);
-    return download(0);
-   });
  }
- function start(){
+ return (spec,progress)=>{
+  const id=spec[0];
+  if(!active.has(id))active.set(id,retrieve(spec,progress).finally(()=>active.delete(id)));
+  return active.get(id)
+ }
+}
+ const spec=["aaa3904dda90340710e9.bin",408032];
+ const root=new URL('.',location.href).href;
+ const read=createReader(fragment[1],root);
+ async function start(){
   again.hidden=true;lead.textContent='星光在途中';note.textContent='正在接收来信…';
-  var next=0;
-  function worker(){
-   while(done[next])next++;
-   if(opened||next>=count)return;
-   return getPiece(next++).then(worker);
+  arc.setAttribute('stroke-dashoffset',302);
+  try{
+   const bytes=await read(spec,f=>{
+    arc.setAttribute('stroke-dashoffset',302*(1-f));note.textContent='已接收 '+Math.floor(f*100)+'%'
+   });
+   const html=unpack(new Uint8Array(bytes));
+   if(false){
+    // Keep the platform's own notice and controls outside the artwork.
+    const frame=document.createElement('iframe');
+    frame.title='夜航来信';frame.allow='autoplay';
+    frame.style.cssText='position:fixed;inset:0;width:100%;height:100%;border:0;background:#060e21';
+    frame.srcdoc=html;document.querySelector('main').replaceWith(frame);
+   }else{
+    document.open();document.write(html);document.close()
+   }
+  }catch(e){
+   if(e.name==='OperationError')fail('请检查邀请链接是否完整',false);
+   else fail('请检查网络，或稍后再试',true)
   }
-  Promise.all([worker(),worker(),worker(),worker(),worker(),worker()]).then(function(){
-   if(opened)return;
-   if(done.filter(Boolean).length===count)openLetter();
-   else{fail('已留住收到的星光，请检查网络后继续',true);again.textContent='继续接收'}
-  });
  }
- again.onclick=start;
- Promise.resolve().then(function(){return window.caches&&caches.open('night-post-'+file)})
-  .then(function(store){cache=store},function(){}).then(start);
+ again.onclick=start;start()
 })();
 </script></body></html>
