@@ -69,7 +69,7 @@ function createReader(hex,root){
  function download(url,length,progress){
   return new Promise((yes,no)=>{
    const req=new XMLHttpRequest();let timer;
-   const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>req.abort(),25000)};
+   const reset=()=>{clearTimeout(timer);timer=setTimeout(()=>req.abort(),15000)};
    const fail=()=>{clearTimeout(timer);no(Error('network'))};
    req.open('GET',url);req.responseType='arraybuffer';
    req.onprogress=e=>{reset();if(progress)progress(Math.min(1,e.loaded/length))};
@@ -94,7 +94,7 @@ function createReader(hex,root){
   }catch{}
   for(let n=0;n<3;n++){
    let raw;
-   try{raw=await download(url,length,progress)}
+   try{if(progress)progress(0,n);raw=await download(url,length,progress)}
    catch(e){if(n===2)throw e;await new Promise(resolve=>setTimeout(resolve,500+1000*n));continue}
    const bytes=await decode(raw,name);
    if(store)try{store.put(url,new Response(raw)).catch(()=>{})}catch{}
@@ -107,7 +107,7 @@ function createReader(hex,root){
   return active.get(id)
  }
 }
- const spec=["aaa3904dda90340710e9.bin",408032];
+ const spec=["2dbe6bcd4ecbb20e36a4.bin",408610];
  const root=new URL('.',location.href).href;
  const read=createReader(fragment[1],root);
  async function start(){
