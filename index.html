@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; media-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>夜航来信</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#ffebc8;background:#060e21;font-family:"Songti SC","Noto Serif CJK SC",serif}
+main{position:fixed;top:0;left:0;width:100%;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;background:radial-gradient(ellipse at 50% 43%,#213758 0%,#0c1b37 34%,#050b1a 78%)}
+svg{width:132px;height:132px;max-height:33vh;margin-top:-7vh;overflow:visible}
+#spark{transform-origin:66px 66px;animation:breathe 2.6s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(.76);opacity:.7}}
+@media(prefers-reduced-motion:reduce){#spark{animation:none}}
+h1{font-weight:400;font-size:19px;letter-spacing:.22em;margin:16px 0 6px;padding-left:.22em}
+p{color:#c1cde1;margin:7px 0;font:13px/2 sans-serif;letter-spacing:.08em;padding:0 18px}
+button{border:1px solid #ffe5b566;background:transparent;color:inherit;font-size:15px;padding:11px 26px;margin-top:12px;border-radius:24px}
+</style>
+</head>
+<body>
+<main>
+<svg viewBox="0 0 132 132" aria-hidden="true">
+<defs><radialGradient id="halo"><stop stop-color="#ffd39a" stop-opacity=".72"/><stop offset="1" stop-color="#ffc274" stop-opacity="0"/></radialGradient></defs>
+<g fill="none" stroke-width=".8" transform="rotate(-23 66 66)"><ellipse cx="66" cy="66" rx="58" ry="19" stroke="#dddeff" opacity=".3"/><circle cx="124" cy="66" r="2" fill="#fff3df"/></g>
+<g id="spark"><circle cx="66" cy="66" r="40" fill="url(#halo)"/><path d="M66 33 Q67 65 90 66 Q67 67 66 99 Q65 67 42 66 Q65 65 66 33" fill="#fff8de"/></g>
+<circle id="arc" cx="66" cy="66" r="48" stroke="#ffe1ab" stroke-width="1" stroke-linecap="round" stroke-dasharray="302" stroke-dashoffset="302" fill="none" transform="rotate(-90 66 66)"/>
+</svg>
+<h1 id="lead">夜航来信</h1>
+<p id="note" role="status">请从完整的邀请链接进入</p>
+<button id="again" hidden>重新接收</button>
+<noscript>请开启 JavaScript 后重试</noscript>
+</main>
+<script>
+(function(){
+ 'use strict';
+ var lead=document.getElementById('lead'),note=document.getElementById('note'),again=document.getElementById('again'),arc=document.getElementById('arc');
+ var fragment=location.hash.match(/^#([a-f0-9]{64})(?:[?&].*)?$/i);
+ if(!fragment)return;
+ if(!window.crypto||!crypto.subtle||!window.TextDecoder){note.textContent='请复制完整链接，用新版浏览器打开';return}
+ function fail(text,retry){lead.textContent='星光暂未抵达';note.textContent=text;again.hidden=!retry}
+ function unpack(bytes){
+  var header=new DataView(bytes.buffer),len=header.getUint32(0),pos=4+len;
+  var parts=new TextDecoder().decode(bytes.subarray(4,pos)).split('\0'),result=[parts[0]];
+  for(var i=1;i<parts.length;i++){
+   var n=header.getUint32(pos);pos+=4;
+   var end=pos+n;
+   for(;pos<end;){
+    var stop=Math.min(end,pos+12288);
+    result.push(btoa(String.fromCharCode.apply(null,bytes.subarray(pos,stop))));
+    pos=stop;
+   }
+   result.push(parts[i]);
+  }
+  if(pos!==bytes.length)throw Error();
+  return result.join('');
+ }
+ function start(){
+  again.hidden=true;lead.textContent='星光在途中';note.textContent='正在接收来信…';arc.setAttribute('stroke-dashoffset',302);
+  var req=new XMLHttpRequest();
+  req.open('GET','d4bbcc352c30deda.bin');req.responseType='arraybuffer';req.timeout=150000;
+  req.onprogress=function(e){
+   var ratio=Math.min(e.loaded/12001722,1);
+   arc.setAttribute('stroke-dashoffset',302*(1-ratio));note.textContent='已接收 '+Math.floor(100*ratio)+'%';
+  };
+  req.onerror=req.ontimeout=function(){fail('请检查网络，或稍后再试',true)};
+  req.onload=function(){
+   if(req.status!==200||!req.response||req.response.byteLength!==12001722){req.onerror();return}
+   note.textContent='信封正缓缓展开';
+   var buf=new Uint8Array(req.response);
+   var secret=new Uint8Array(fragment[1].match(/../g).map(function(x){return parseInt(x,16)}));
+   crypto.subtle.importKey('raw',secret,'AES-GCM',false,['decrypt']).then(function(key){
+    return crypto.subtle.decrypt({name:'AES-GCM',iv:buf.subarray(0,12)},key,buf.subarray(12));
+   }).then(function(plain){
+    var html=unpack(new Uint8Array(plain));
+    document.open();document.write(html);document.close();
+   }).catch(function(){fail('请检查邀请链接是否完整',false)});
+  };
+  req.send();
+ }
+ again.onclick=start;start();
+})();
+</script></body></html>
